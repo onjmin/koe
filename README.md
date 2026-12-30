@@ -321,13 +321,12 @@ if (audio) {
 
 ### 6. UtauTTS 読み上げ (日本語 TTS)
 
-[UtauTTS](https://github.com/onjmin/UtauTTS) の前半（読み・アクセント解析 → ユニット選択 → 時間計画 → TCN イントネーション → worldline 配置）を Wasm で実行し、波形は `Worldline` で合成する。必要なアセットは次のとおりで、いずれも DEMO と同じ配置で配信する（`dist/utautts/` にも同梱）:
+[UtauTTS](https://github.com/onjmin/UtauTTS) の前半（読み・アクセント解析 → ユニット選択 → 時間計画 → worldline 配置）を Wasm で実行し、波形は `Worldline` で合成する。必要なアセットは次のとおりで、いずれも DEMO と同じ配置で配信する（`dist/utautts/` にも同梱）:
 
 | アセット | サイズ | 役割 |
 |---|---|---|
 | `utautts/utautts.wasm` + `wasm_exec.js` | 約 10MB (gzip 3.5MB) | UtauTTS プランナー (Go) |
 | `utautts/jpreprocess_wasm/` + `naist-jdic/*.gz` | 1.4MB + 約 29MB | OpenJTalk 互換の読み・アクセント解析と辞書 |
-| `utautts/frame-intonation-v8.json` | 1MB | TCN イントネーションモデル |
 | `utautts/kome/kome-voice.bin` | 64KB | [kome-tts](https://github.com/satoru-net/kome-tts) の音響モデル（Apache-2.0）。音素長と F0 だけを計算して UTAU 音源に移植する（既定） |
 | `utautts/hts/tohoku-f01-neutral.htsvoice` | 2MB | HTS 音声モデル（東北大学 伊藤・能勢研究室 tohoku-f01, CC BY 4.0）。音素長と F0 だけを取り出して UTAU 音源に移植する。感情を付けるとき、または kome-tts で読めない文に使う |
 
@@ -335,7 +334,7 @@ if (audio) {
 import {
   VoiceBank, Worldline, UtauTTSAdapter, KomeProsody, openjtalkAnalyze, alignHtsProsody, shapeProsody, isQuestion,
   resolveSpeakingStyle, styleAlignOptions, styleShapeOptions, styleRenderOptions,
-  fetchAsset, fetchAssetBytes, fetchAssetText, loadNaistJdic, initJpreprocessDictionary,
+  fetchAsset, fetchAssetBytes, loadNaistJdic, initJpreprocessDictionary,
 } from "@onjmin/koe";
 import initJpreprocess, * as jpreprocess from "./utautts/jpreprocess_wasm/jpreprocess_wasm.js";
 // <script src="./utautts/wasm_exec.js"></script> を先に読み込んでおく
@@ -344,7 +343,6 @@ import initJpreprocess, * as jpreprocess from "./utautts/jpreprocess_wasm/jprepr
 await initJpreprocess({ module_or_path: fetchAsset("./utautts/jpreprocess_wasm/jpreprocess_wasm_bg.wasm") });
 initJpreprocessDictionary(jpreprocess, await loadNaistJdic("./utautts/jpreprocess_wasm/naist-jdic"));
 await UtauTTSAdapter.initializeWasm("./utautts/utautts.wasm", { fetch: fetchAsset });
-UtauTTSAdapter.setModel(await fetchAssetText("./utautts/frame-intonation-v8.json"));
 
 const bank = await VoiceBank.load("/voice.koe");
 const wl = await Worldline.load({ scriptUrl: "./world/worldline.js" });
@@ -353,8 +351,8 @@ const tts = new UtauTTSAdapter(wl);
 const text = "こんにちは、私の名前はテトです。";
 const { features } = openjtalkAnalyze(JSON.parse(jpreprocess.analyze_text(text)));
 
-// 韻律は 3 通り。kome-tts の音素長と F0 を移植する（推奨）、HTS 音声モデルのものを移植する（感情が選べる）、
-// UtauTTS の TCN モデルに任せる（prosody を渡さない）。
+// 韻律は 2 通り。kome-tts の音素長と F0 を移植する（推奨）か、HTS 音声モデルのものを移植する（感情が選べる）。
+// prosody を渡さないと抑揚の無い読みになる。
 const kome = KomeProsody.load(await fetchAssetBytes("./utautts/kome/kome-voice.bin"));
 // tohoku-f01 は neutral / happy / sad / angry の 4 感情（CC BY 4.0、各約 2MB）。init_voice を呼び直せば差し替わる
 jpreprocess.init_voice(await fetchAssetBytes("./utautts/hts/tohoku-f01-neutral.htsvoice"));
@@ -385,7 +383,7 @@ for await (const chunk of tts.renderChunks(bank, plan, styleRenderOptions(style)
 const pcm = await tts.synthesizeText(bank, text, features);
 ```
 
-`plan()` のオプション（`tone`, `moraDurationMs`, `pauseDurationMs`, `releaseMs`, `applyPitch`, `intonationStrength`, `speechTiming`）は `utautts-cli` と同じ意味・既定値。ピッチの基準は各音素の収録ピッチ（manifest の `pitch`）で、TCN の輪郭はそこからの相対値として掛かる。
+`plan()` のオプション（`tone`, `moraDurationMs`, `pauseDurationMs`, `releaseMs`, `applyPitch`, `intonationStrength`, `speechTiming`）は `utautts-cli` と同じ意味・既定値。ピッチの基準は各音素の収録ピッチ（manifest の `pitch`）で、ピッチ曲線はそこからの相対値として掛かる。
 
 ---
 
@@ -470,4 +468,4 @@ v1.0.11 までに公開した版は MIT ライセンスのままです。それ�
 - `src/utautts/go-src/UtauTTS/` — MIT（Copyright (c) 2026 yh。第三者の成果物の条件は同フォルダの `LICENSE-SCOPE.md`）
 - `src/utautts/kome.ts` と `demo/utautts/kome/` — Apache-2.0（[kome-tts](https://github.com/satoru-net/kome-tts) からの移植と重み。`demo/utautts/kome/` に LICENSE・NOTICE・出典）
 - `demo/utautts/hts/` — CC BY 4.0（tohoku-f01）
-- `demo/utautts/frame-intonation-v8.json` — JSUT コーパスで学習したモデル。学術研究・非商用研究・個人利用のみで、商用利用は JSUT 権利者の許諾が要る（`src/utautts/go-src/UtauTTS/LICENSE-SCOPE.md`）
+- `src/utautts/go-src/UtauTTS/` の JSUT 由来のモデル（`prosody-multitask-v1`・`jsut-cv-transition-tcn-v1`）— 学術研究・非商用研究・個人利用のみ。koe は使わず、npm にも含めない

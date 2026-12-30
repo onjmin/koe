@@ -1,7 +1,7 @@
 /**
  * Asset loading for the TTS stack: the Go UtauTTS wasm (~10 MB), the
  * jpreprocess wasm (~2 MB) and its naist-jdic dictionary (~29 MB gzipped,
- * ~80 MB inflated) and the TCN prosody model (~1 MB).
+ * ~80 MB inflated).
  *
  * Everything goes through {@link fetchAsset}, which streams the download with
  * progress callbacks and stores the raw response in the Cache API so the second

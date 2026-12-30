@@ -2,6 +2,8 @@
 
 ## 同梱モデル
 
+koe に収録した版では、JSUT由来の`frame-intonation-v8`を外しています。
+
 日本語の既定モデル: `frame-intonation-v8`。ピッチとモーラ長を予測するモデル: `prosody-multitask-v1`。学習と評価: [フレーム抑揚モデルの学習](../docs/frame-intonation-training.md)
 
 英語モデル: `english-intonation-v1`。ARPAbetの強勢、語境界、句境界からピッチと長さを予測します。英語のカードでは、このモデルを優先します。

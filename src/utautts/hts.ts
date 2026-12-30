@@ -211,7 +211,7 @@ function anchorMs(segment: Segment): number {
 /**
  * Align HTS phoneme timing and F0 to the mora/pause sequence in `features`
  * (from `openjtalkAnalyze`). Returns null when the two mora sequences cannot
- * be matched, in which case the caller should fall back to the TCN contour.
+ * be matched, in which case the caller should try another prosody source.
  *
  * Mora boundaries are the HTS *vowel onsets*: a mora's duration runs from its
  * vowel onset to the next mora's vowel onset (so the next consonant belongs to

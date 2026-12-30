@@ -130,7 +130,7 @@ export interface UtauTTSOptions {
 	releaseMs?: number;
 	/** Cap on the leading preutterance margin before the first mora (0 = no cap). */
 	leadingPreutteranceMs?: number;
-	/** Apply the TCN frame pitch contour and source pitch stabilisation. Default true. */
+	/** Apply the pitch contour (external, or from `setModel`) and source pitch stabilisation. Default true. */
 	applyPitch?: boolean;
 	/** Contour strength 0..4. Default 1. */
 	intonationStrength?: number;
@@ -139,7 +139,7 @@ export interface UtauTTSOptions {
 	wordBoundaryEnvelope?: boolean;
 	/**
 	 * External prosody (mora durations + cents curve) from `alignHtsProsody`.
-	 * When set, UtauTTS uses these instead of its own durations and TCN contour;
+	 * When set, UtauTTS uses these instead of its own durations and model contour;
 	 * `intonationStrength` is applied by `alignHtsProsody`, not here.
 	 */
 	prosody?: HtsProsody;
@@ -558,13 +558,14 @@ function shapeLoudness(
  * Pipeline per utterance:
  *  1. jpreprocess (caller) → NJD nodes → {@link FeatureFrame}s via `openjtalkAnalyze`
  *  2. {@link plan}: UtauTTS resolves units (Viterbi), builds the timing plan,
- *     predicts the TCN pitch contour and lays the units on the worldline timeline
+ *     applies the pitch contour and lays the units on the worldline timeline
  *     exactly as its native worldline bridge would
  *  3. {@link renderChunks}: worldline renders the timeline in small chunks so
  *     playback can start after the first few morae
  *
- * Load order: `initializeWasm()` once per page, `setModel()` once per model,
- * `setBank()` once per voice bank.
+ * Load order: `initializeWasm()` once per page, `setBank()` once per
+ * voice bank. `setModel()` is optional: without it, a plan that is not given a
+ * `prosody` has no intonation.
  */
 export class UtauTTSAdapter {
 	private static modelId: string | null = null;
@@ -620,7 +621,7 @@ export class UtauTTSAdapter {
 		return typeof utautts_plan === "function";
 	}
 
-	/** Parse and cache a prosody model (e.g. `frame-intonation-v8.json`) inside the wasm. */
+	/** Parse and cache a UtauTTS prosody model inside the wasm. koe ships none. */
 	static setModel(modelJSON: string): string | null {
 		UtauTTSAdapter.assertReady();
 		const result = utautts_set_model(modelJSON);

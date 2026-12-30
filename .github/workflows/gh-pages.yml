@@ -115,6 +115,7 @@ jobs:
             docs/demo/utautts/utautts.wasm \
             docs/demo/utautts/wasm_exec.js \
             docs/demo/utautts/frame-intonation-v8.json \
+            docs/demo/utautts/kome/kome-voice.bin \
             docs/demo/utautts/hts/tohoku-f01-neutral.htsvoice \
             docs/demo/utautts/hts/tohoku-f01-happy.htsvoice \
             docs/demo/utautts/hts/tohoku-f01-sad.htsvoice \

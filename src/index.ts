@@ -117,6 +117,9 @@ export type {
 	HtsProsodyFrames,
 } from "./utautts/hts.js";
 export { alignHtsProsody } from "./utautts/hts.js";
+export type { KomeFramesOptions } from "./utautts/kome.js";
+// kome-tts — phoneme durations + F0 from a 64 KB network
+export { KomeProsody } from "./utautts/kome.js";
 export type {
 	FeatureFrame,
 	NjdNode,

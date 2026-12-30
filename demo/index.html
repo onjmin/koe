@@ -394,14 +394,15 @@
       <!-- TTS synthesis -->
       <div class="sub">
         <h3>④ UtauTTS 読み上げ</h3>
-        <p class="hint">日本語のテキストを入力して、UtauTTS の読み上げ（worldline 合成）を試します。韻律は HTS 音声モデル（東北大学 伊藤・能勢研究室 tohoku-f01, CC BY 4.0。標準・喜び・悲しみ・怒りの 4 感情、各約 2MB を選択時に取得）の音素長と F0 を UTAU 音源に移植するか、UtauTTS の TCN モデルを選べます。HTS では「？」の語尾上げ、無声化母音（です・ます）の減音、句読点別のポーズ長（「。」650ms／「、」380ms）、モーラ長のコントラスト拡大を規則で重ねます。合成後はユニットごとの母音音量を実測して平準化し、F0 に連動した滑らかな音量の抑揚を掛け、母音どうしの境界は長めにクロスフェードします。テキストは漢字かな交じりで入力してください（ひらがなだけだと辞書引きできず「あくたがわ」が「あくた／が／わ」のように分かれてアクセントが崩れます）。必要なアセット（辞書など約 47MB）は音源読み込み後にバックグラウンドで取得し、ブラウザにキャッシュされます。</p>
+        <p class="hint">日本語のテキストを入力して、UtauTTS の読み上げ（worldline 合成）を試します。韻律は 3 通りから選べます。既定は小さなニューラルモデル <a href="https://github.com/satoru-net/kome-tts" target="_blank" rel="noopener">kome-tts</a>（Apache-2.0、64KB）の音素長と F0 を UTAU 音源に移植します。HTS 音声モデル（東北大学 伊藤・能勢研究室 tohoku-f01, CC BY 4.0。標準・喜び・悲しみ・怒りの 4 感情、各約 2MB を選択時に取得）と、UtauTTS の TCN モデルにも切り替えられます。感情を選べるのは HTS だけです。kome-tts と HTS では「？」の語尾上げ、無声化母音（です・ます）の減音、句読点別のポーズ長（「。」650ms／「、」380ms）、モーラ長のコントラスト拡大を規則で重ねます。合成後はユニットごとの母音音量を実測して平準化し、F0 に連動した滑らかな音量の抑揚を掛け、母音どうしの境界は長めにクロスフェードします。テキストは漢字かな交じりで入力してください（ひらがなだけだと辞書引きできず「あくたがわ」が「あくた／が／わ」のように分かれてアクセントが崩れます）。必要なアセット（辞書など約 47MB）は音源読み込み後にバックグラウンドで取得し、ブラウザにキャッシュされます。</p>
         <div class="field">
           <input type="text" id="ttsText" class="grow" placeholder="こんにちは、私の名前はkoeです。" style="padding: 6px; font-family: 'DotGothic16', monospace; background: var(--panel2); color: var(--ink); border: var(--px) solid var(--line);" />
         </div>
         <div class="field">
           <label for="ttsProsody">韻律</label>
           <select id="ttsProsody">
-            <option value="hts" selected>HTS (tohoku-f01) の音素長と F0 を移植</option>
+            <option value="kome" selected>kome-tts の音素長と F0 を移植</option>
+            <option value="hts">HTS (tohoku-f01) の音素長と F0 を移植</option>
             <option value="tcn">UtauTTS TCN v8</option>
           </select>
           <label for="ttsVoice">感情 (HTS)</label>
@@ -466,7 +467,7 @@
       packKoe, KoeEngine, Worldline, leadInFromEntry,
       unzipToFileMap, zipFiles,
       prepareOtoFile, estimateOtoFile, finishOto, suffixFromFolderName, encodeOto,
-      UtauTTSAdapter, openjtalkAnalyze, alignHtsProsody, shapeProsody, isQuestion,
+      UtauTTSAdapter, KomeProsody, openjtalkAnalyze, alignHtsProsody, shapeProsody, isQuestion,
       resolveSpeakingStyle, styleAlignOptions, styleShapeOptions, styleRenderOptions,
       fetchAsset, fetchAssetText, fetchAssetBytes, loadNaistJdic, initJpreprocessDictionary
     } from './index.js';
@@ -1263,6 +1264,13 @@
       loadedVoice = name;
     }
 
+    // kome-tts (Apache-2.0): 64 KB of weights that give phoneme durations + F0.
+    let kome = null;
+    async function ensureKome(onProgress) {
+      kome ??= KomeProsody.load(await fetchAssetBytes(TTS_BASE + 'kome/kome-voice.bin', onProgress ? { onProgress } : {}));
+      return kome;
+    }
+
     // The heavy assets (jpreprocess wasm + naist-jdic dictionary, UtauTTS wasm,
     // TCN model) are fetched once, stored in the Cache API, and warmed up in the
     // background as soon as a bank is loaded. warmTts() resolves to the adapter.
@@ -1299,8 +1307,10 @@
           await UtauTTSAdapter.initializeWasm(TTS_BASE + 'utautts.wasm', { fetch: url => fetchAsset(url, { onProgress }) });
           UtauTTSAdapter.setModel(await fetchAssetText(TTS_BASE + 'frame-intonation-v8.json', { onProgress }));
         })();
-        const htsVoiceReady = jpreprocessReady.then(() => ensureVoice(ttsVoice.value, onProgress));
-        const [worldline] = await Promise.all([worldlineReady, jpreprocessReady, utauttsReady, htsVoiceReady]);
+        // The ~2 MB HTS voice is only fetched up front when it is the selected source.
+        const prosodyReady = ttsProsody.value === 'kome' ? ensureKome(onProgress)
+          : jpreprocessReady.then(() => ensureVoice(ttsVoice.value, onProgress));
+        const [worldline] = await Promise.all([worldlineReady, jpreprocessReady, utauttsReady, prosodyReady]);
         setProgress(ttsProgress, 1);
         setLog(ttsStatus, '✓ TTS 準備完了');
         return new UtauTTSAdapter(worldline);
@@ -1311,6 +1321,9 @@
 
     ttsText.addEventListener('focus', () => { if (engine) warmTts().catch(() => {}); });
     const ttsProsody = $('ttsProsody');
+    // Only HTS has emotions.
+    ttsVoice.addEventListener('change', () => { if (ttsVoice.value !== 'neutral') ttsProsody.value = 'hts'; });
+    ttsProsody.addEventListener('change', () => { if (ttsProsody.value !== 'hts') ttsVoice.value = 'neutral'; });
     const ttsStrength = $('ttsStrength');
     ttsStrength.addEventListener('input', () => { $('ttsStrengthVal').textContent = '×' + Number(ttsStrength.value).toFixed(1); });
     const ttsSpeed = $('ttsSpeed');
@@ -1351,22 +1364,28 @@
         const style = resolveSpeakingStyle({ preset: ttsStyle.value, intonation: intonationStrength, speed: Number(ttsSpeed.value) });
         let prosody = null;
         let prosodyNote = '';
-        if (ttsProsody.value === 'hts') {
+        // Rule residuals: question rise on 「？」, devoiced morae softer, pauses / duration contrast / pitch shift per style.
+        const fromFrames = (frames) => {
+          const aligned = frames && alignHtsProsody(frames, features, styleAlignOptions(style));
+          return aligned && shapeProsody(aligned, features, { ...styleShapeOptions(style), question: isQuestion(text) });
+        };
+        if (ttsProsody.value === 'kome') {
+          prosody = fromFrames((await ensureKome()).frames(text, features, { speed: style.speed }));
+          if (!prosody) prosodyNote = ' / kome-tts で読めないかなを含むため HTS で合成';
+        }
+        if (!prosody && ttsProsody.value !== 'tcn') {
           // HTS (jbonsai) decides mora lengths + F0; UtauTTS keeps unit selection and placement.
           // HTS speed: 1 = the voice model's own rate (~7 morae/s); 0.85–0.9 gives a calmer reading pace.
           if (loadedVoice !== ttsVoice.value) setLog(ttsStatus, `HTS 音声 (${ttsVoice.value}) 取得中…`);
           await ensureVoice(ttsVoice.value);
           const frames = JSON.parse(jpreprocess.analyze_prosody(text, style.speed));
-          prosody = alignHtsProsody(frames, features, styleAlignOptions(style));
+          prosody = fromFrames(frames);
           if (!prosody) {
             prosodyNote = ' / HTS 韻律をモーラに整列できず TCN で合成';
             console.warn('[tts] HTS prosody could not be aligned to the morae; falling back to TCN', { features, frames });
-          } else {
-            // Rule residuals: question rise on 「？」, devoiced morae softer, pauses / duration contrast / pitch shift per style.
-            prosody = shapeProsody(prosody, features, { ...styleShapeOptions(style), question: isQuestion(text) });
-            console.log('[tts] hts prosody', prosody, frames);
           }
         }
+        console.log('[tts] prosody', ttsProsody.value, prosody);
         const plan = adapter.plan(engine.voiceBank, text, features, { tone: 'C4', intonationStrength, prosody: prosody ?? undefined });
         const planMs = performance.now() - t0;
         console.log('[tts] plan', plan);

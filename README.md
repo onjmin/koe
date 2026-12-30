@@ -321,18 +321,19 @@ if (audio) {
 
 ### 6. UtauTTS 読み上げ (日本語 TTS)
 
-[UtauTTS](https://github.com/onjmin/UtauTTS) の前半（読み・アクセント解析 → ユニット選択 → 時間計画 → TCN イントネーション → worldline 配置）を Wasm で実行し、波形は `Worldline` で合成する。必要なアセットは 3 つで、いずれも DEMO と同じ配置で配信する（`dist/utautts/` にも同梱）:
+[UtauTTS](https://github.com/onjmin/UtauTTS) の前半（読み・アクセント解析 → ユニット選択 → 時間計画 → TCN イントネーション → worldline 配置）を Wasm で実行し、波形は `Worldline` で合成する。必要なアセットは次のとおりで、いずれも DEMO と同じ配置で配信する（`dist/utautts/` にも同梱）:
 
 | アセット | サイズ | 役割 |
 |---|---|---|
 | `utautts/utautts.wasm` + `wasm_exec.js` | 約 10MB (gzip 3.5MB) | UtauTTS プランナー (Go) |
 | `utautts/jpreprocess_wasm/` + `naist-jdic/*.gz` | 1.4MB + 約 29MB | OpenJTalk 互換の読み・アクセント解析と辞書 |
 | `utautts/frame-intonation-v8.json` | 1MB | TCN イントネーションモデル |
-| `utautts/hts/tohoku-f01-neutral.htsvoice` | 2MB | HTS 音声モデル（東北大学 伊藤・能勢研究室 tohoku-f01, CC BY 4.0）。音素長と F0 だけを取り出して UTAU 音源に移植する |
+| `utautts/kome/kome-voice.bin` | 64KB | [kome-tts](https://github.com/satoru-net/kome-tts) の音響モデル（Apache-2.0）。音素長と F0 だけを計算して UTAU 音源に移植する（既定） |
+| `utautts/hts/tohoku-f01-neutral.htsvoice` | 2MB | HTS 音声モデル（東北大学 伊藤・能勢研究室 tohoku-f01, CC BY 4.0）。音素長と F0 だけを取り出して UTAU 音源に移植する。感情を付けるとき、または kome-tts で読めない文に使う |
 
 ```ts
 import {
-  VoiceBank, Worldline, UtauTTSAdapter, openjtalkAnalyze, alignHtsProsody, shapeProsody, isQuestion,
+  VoiceBank, Worldline, UtauTTSAdapter, KomeProsody, openjtalkAnalyze, alignHtsProsody, shapeProsody, isQuestion,
   resolveSpeakingStyle, styleAlignOptions, styleShapeOptions, styleRenderOptions,
   fetchAsset, fetchAssetBytes, fetchAssetText, loadNaistJdic, initJpreprocessDictionary,
 } from "@onjmin/koe";
@@ -352,13 +353,16 @@ const tts = new UtauTTSAdapter(wl);
 const text = "こんにちは、私の名前はテトです。";
 const { features } = openjtalkAnalyze(JSON.parse(jpreprocess.analyze_text(text)));
 
-// 韻律は 2 通り。HTS 音声モデルの音素長と F0 を移植する（推奨、アクセントの起伏が大きい）か、
+// 韻律は 3 通り。kome-tts の音素長と F0 を移植する（推奨）、HTS 音声モデルのものを移植する（感情が選べる）、
 // UtauTTS の TCN モデルに任せる（prosody を渡さない）。
+const kome = KomeProsody.load(await fetchAssetBytes("./utautts/kome/kome-voice.bin"));
 // tohoku-f01 は neutral / happy / sad / angry の 4 感情（CC BY 4.0、各約 2MB）。init_voice を呼び直せば差し替わる
 jpreprocess.init_voice(await fetchAssetBytes("./utautts/hts/tohoku-f01-neutral.htsvoice"));
 // 話し方: "neutral" / "calm"（朗読調）/ "lively"、またはプリセット＋上書き（{ preset: "calm", speed: 0.95 }）
 const style = resolveSpeakingStyle("calm");
-const frames = JSON.parse(jpreprocess.analyze_prosody(text, style.speed));   // 音素ごとの長さ + 5ms 刻みの F0。第 2 引数は話速（1 = モデルの速さ、約 7 モーラ/秒）、第 3 引数は F0 の GV 重み（GV を持つ音声モデルでのみ有効、tohoku-f01 には無い）
+// kome-tts に無いかなを含む文は null が返るので、HTS に替える。speed 1 はどちらも約 7 モーラ/秒
+const frames = kome.frames(text, features, { speed: style.speed })
+  ?? JSON.parse(jpreprocess.analyze_prosody(text, style.speed));   // 音素ごとの長さ + 5ms 刻みの F0。第 2 引数は話速（1 = モデルの速さ、約 7 モーラ/秒）、第 3 引数は F0 の GV 重み（GV を持つ音声モデルでのみ有効、tohoku-f01 には無い）
 let prosody = alignHtsProsody(frames, features, styleAlignOptions(style)); // モーラに整列（失敗時 null）。抑揚幅 = intonationStrength
 // 規則による残差: 「？」で終わる文の語尾上げ、無声化母音（です・ます）の減音、
 // 句読点別のポーズ長（「。」650ms／「、」380ms × pauseScale）、モーラ長のコントラスト拡大（HTS の過平滑化を補う）、基準ピッチのシフト
@@ -418,6 +422,7 @@ const pcmOffset = pcmBase(jsonLength); // PCM データの開始バイト位置
 | `VoiceBank` | .koe から音素 PCM をオンデマンド取得 |
 | `Worldline` | WORLD ボコーダによる高品質ノート合成 |
 | `UtauTTSAdapter` | UtauTTS プランナー (Wasm) + worldline による日本語読み上げ。`plan` / `renderChunks` / `synthesizeText` |
+| `KomeProsody` | kome-tts の音響モデルから音素長と F0 を計算する（`load` / `frames`）。戻り値は `analyze_prosody` と同じ形 |
 | `openjtalkAnalyze`, `sparse_features`, `readingFromFeatures` | jpreprocess の NJD 出力 → モーラ特徴量・読み |
 | `resolveSpeakingStyle`, `SPEAKING_STYLES`, `styleAlignOptions` / `styleShapeOptions` / `styleRenderOptions` | 話し方プリセット（neutral / calm / lively）: 話速・抑揚・基準ピッチ・ポーズ倍率・モーラ長コントラスト・音量曲線の束を各段のオプションに展開 |
 | `alignHtsProsody`, `shapeProsody`, `isQuestion` | HTS の音素長・F0 をモーラに整列し、疑問の語尾上げ・無声化・句読点別ポーズ長・モーラ長コントラストの規則を重ねる（`shapeDurations` / `warpPitchCurve` / `pauseKind` も個別に利用可）。F0 連動の音量包絡とユニット音量の平準化は `renderChunks` がレンダリング後に滑らかなゲイン曲線として掛ける |
@@ -453,4 +458,16 @@ const pcmOffset = pcmBase(jsonLength); // PCM データの開始バイト位置
 
 ## ライセンス
 
-MIT
+[GNU Affero General Public License v3.0 以降（AGPL-3.0-or-later）](./LICENSE)
+
+Copyright (c) 2026 おんJ民
+
+v1.0.11 までに公開した版は MIT ライセンスのままです。それより後の版から AGPL-3.0 になります。
+改変した koe をネットワーク越しに使わせる場合（Web サイトへの組み込みなど）は、利用者にその改変後のソースコードを提供する必要があります。
+
+次は koe とは別のライセンスです:
+
+- `src/utautts/go-src/UtauTTS/` — MIT（Copyright (c) 2026 yh。第三者の成果物の条件は同フォルダの `LICENSE-SCOPE.md`）
+- `src/utautts/kome.ts` と `demo/utautts/kome/` — Apache-2.0（[kome-tts](https://github.com/satoru-net/kome-tts) からの移植と重み。`demo/utautts/kome/` に LICENSE・NOTICE・出典）
+- `demo/utautts/hts/` — CC BY 4.0（tohoku-f01）
+- `demo/utautts/frame-intonation-v8.json` — JSUT コーパスで学習したモデル。学術研究・非商用研究・個人利用のみで、商用利用は JSUT 権利者の許諾が要る（`src/utautts/go-src/UtauTTS/LICENSE-SCOPE.md`）

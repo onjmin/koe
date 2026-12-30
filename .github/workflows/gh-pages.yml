@@ -77,8 +77,10 @@ jobs:
           # 1) `cargo check` with the bundled-dict feature runs jpreprocess-naist-jdic's
           #    build.rs, which downloads the prebuilt dictionary into target/.
           cargo check --release --target "$target" --features bundled-dict
-          dict_dir="$(find "target/$target/release/build" -type d -path '*jpreprocess-naist-jdic-*/out/naist-jdic' | head -n 1)"
-          test -f "$dict_dir/dict.da" || { echo "::error::naist-jdic dictionary not found under target/"; exit 1; }
+          #    Match on the file, not on cargo's build directory layout (it changed in Rust 1.101).
+          dict_da="$(find target -type f -name dict.da -path '*naist-jdic*' -print -quit)"
+          test -f "$dict_da" || { echo "::error::naist-jdic dictionary not found under target/"; find target -maxdepth 6 -path '*naist-jdic*'; exit 1; }
+          dict_dir="$(dirname "$dict_da")"
           mkdir -p "$out/naist-jdic"
           for f in metadata.json char_def.bin matrix.mtx dict.da dict.vals unk.bin dict.wordsidx dict.words; do
             gzip -9 -c "$dict_dir/$f" > "$out/naist-jdic/$f.gz"

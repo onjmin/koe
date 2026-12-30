@@ -12,10 +12,10 @@ $out = Join-Path $PSScriptRoot "..\..\demo\utautts\jpreprocess_wasm"
 $target = "wasm32-unknown-unknown"
 
 cargo check --release --target $target --features bundled-dict
-$dictDir = Get-ChildItem -Path "target\$target\release\build" -Directory -Filter "jpreprocess-naist-jdic-*" |
-    ForEach-Object { Join-Path $_.FullName "out\naist-jdic" } |
-    Where-Object { Test-Path (Join-Path $_ "dict.da") } |
-    Select-Object -First 1
+# cargo のビルドフォルダの並びは版で変わる（Rust 1.101）ので、ファイル名で探す。
+$dictDir = Get-ChildItem -Path "target" -Recurse -File -Filter "dict.da" |
+    Where-Object { $_.FullName -like "*naist-jdic*" } |
+    Select-Object -First 1 -ExpandProperty DirectoryName
 if (-not $dictDir) { throw "naist-jdic dictionary was not produced under target/" }
 
 New-Item -ItemType Directory -Force (Join-Path $out "naist-jdic") | Out-Null
